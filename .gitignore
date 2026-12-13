@@ -221,3 +221,7 @@ __marimo__/
 
 # Project code folder (kept out of the repository)
 tb_ml/
+
+
+# Claude outputs
+Claude outputs/
