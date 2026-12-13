@@ -12,7 +12,7 @@
 %
 %  REVISED after informal IPR feedback (24/11/2026): the project was
 %  re-scoped to hand-crafted numerical features + Decision Tree and SVM
-%  (code in tb_ml/).
+%  (code in tb_ml/, kept locally and excluded from Git via .gitignore).
 %  Search for \todo to find the places you still need to fill in.
 % =====================================================================
 \documentclass[11pt,a4paper]{article}
@@ -25,7 +25,7 @@
 % ---------- EDIT YOUR DETAILS ----------------------------------------
 \projecttitle{Detecting Tuberculosis in Chest X-rays with Numerical Image Features and Classical Machine Learning: A Within- and Cross-Dataset Study on the Montgomery and Shenzhen Sets}
 \studentname{Izuchukwu Agballah}
-\studentnumber{12345678} % TODO: the notebook gives 24136661 -- check which is correct
+\studentnumber{24136661} 
 \supervisor{Muhammad Yaqoob}
 \modulecode{7COM1039}
 \moduletitle{MSc Project}
@@ -62,15 +62,23 @@ Tuberculosis (TB) remains one of the most common fatal infections in the world, 
   \item How accurately can a Decision Tree and an SVM detect TB from 13 numerical image features, within each dataset?
   \item Which of the two models performs better, and why?
   \item Which feature group (intensity, texture or edges) is most useful for detecting TB?
-  \item How much does performance drop when a model trained on one hospital's images is tested on the other's?
+  \item How much does performance drop when a model trained on one hospital's images is tested on the other's, and can unsupervised domain adaptation reduce that drop?
 \end{enumerate}
 
 \subsection{Background Research}
-\noindent\textbf{Numerical features from chest X-rays. }Before deep learning, computer-aided TB screening described each X-ray with a set of hand-crafted numerical features and passed them to a standard classifier. \citet{jaeger2014tmi} segmented the lungs and computed intensity, edge, shape and texture descriptors inside them, then classified the images with an SVM. They reported an area under the ROC curve (AUC) of 0.87 on Montgomery and 0.90 on Shenzhen, and this is the main published baseline for the method used here. Texture features are commonly computed from the grey-level co-occurrence matrix (GLCM) of \citet{haralick1973}, which counts how often pairs of grey levels occur next to each other. TB lesions such as consolidation, cavities and nodules change the local texture of the lung, which these features can capture.
+\noindent\textbf{Numerical features from chest X-rays. }Before deep learning, computer-aided TB screening described each X-ray with a set of hand-crafted numerical features and passed them to a standard classifier. \citet{jaeger2014tmi} segmented the lungs and computed intensity, edge, shape and texture descriptors inside them, then classified the images with a Support Vector Machine (SVM). They reported an area under the ROC curve (AUC) of 0.87 on Montgomery and 0.90 on Shenzhen, and this is the main published baseline for the method used here. Texture descriptors such as those from the grey-level co-occurrence matrix (GLCM) are useful because TB lesions, including consolidation, cavities and nodules, change the local texture of the lung.
 
-\noindent\textbf{Machine learning models used with these features. }The SVM \citep{cortes1995} is the classifier most often used with hand-crafted chest X-ray features, including by \citet{jaeger2014tmi}. Tree-based models also appear: \citet{santosh2018} combined shape, edge and texture features describing the symmetry of the two lungs, and classified them with a vote between a Bayesian network, a multilayer perceptron and a random forest (an ensemble of decision trees). The Decision Tree \citep{breiman1984} was chosen as the second model because it is the building block of the random forest and because its decisions can be read directly from the tree.
+\noindent The same idea is still used in recent work. \citet{khan2024} are the closest recent study to this project: they segment the lungs with a random-walker algorithm and classify Local Binary Pattern and Histogram of Oriented Gradients features with an SVM, reporting about 95\% accuracy on Montgomery and 93\% on Shenzhen from a single 70:30 split. This is much higher than a whole-image pipeline is likely to reach, most likely because the features are restricted to the segmented lungs, and a single split on a dataset as small as Montgomery gives a less stable estimate than repeated cross-validation. The effect of using whole-image features is examined in Section~\ref{sec:results}.
 
-\noindent\textbf{Deep learning and cross-hospital performance. }More recent work uses convolutional neural networks, which learn features directly from the pixels. \citet{pasa2019} showed that a small network performs well on these datasets. Deep models are harder to interpret, though, and there is evidence that they can learn which hospital an image came from rather than the disease: \citet{zech2018} found that a pneumonia model performed worse at hospitals it had not been trained on. \citet{hansun2024} found the same kind of drop on the Montgomery and Shenzhen sets. This project uses simple, interpretable models instead and runs the same cross-hospital test on them. Table~\ref{tab:lit} summarises the sources.
+\noindent\textbf{Machine learning models used with these features. }Both \citet{jaeger2014tmi} and \citet{khan2024} use an SVM, which makes it the natural first model for this project. A Decision Tree was chosen as the second model because its decisions can be read directly from the tree, which suits a project that aims to explain why a model succeeds or fails rather than only how accurate it is.
+
+\noindent\textbf{Deep learning and the state of the art. }More recent work uses convolutional neural networks (CNNs), which learn features directly from the pixels. \citet{herrera2026}, the most recent work on these data, reach an AUROC of about 0.98 with 99\% sensitivity on Shenzhen using a CNN ensemble. Scores like this are obtained without testing on a second hospital, and learned features are hard to interpret, so this project does not try to match them; it trades some accuracy for simple models whose behaviour can be examined.
+
+\noindent\textbf{Cross-hospital performance. }A model that scores well on one hospital's images may not keep that score elsewhere, because it can pick up differences in equipment, borders and labels as well as disease. \citet{hansun2024} ran the most directly comparable test on the Montgomery and Shenzhen sets: an EfficientNet ensemble with a rejection option kept about 83--89\% accuracy across hospitals, but only on the 63--82\% of images it did not abstain on. This project runs the same two-direction cross-hospital test on simple, interpretable models and reports it at full coverage.
+
+\noindent\textbf{Domain adaptation and Maximum Mean Discrepancy. }When the training hospital (the \emph{source} domain) and the test hospital (the \emph{target} domain) produce differently distributed features, \emph{unsupervised domain adaptation} tries to bring the two distributions closer using the target images but not their labels. A common way to measure the gap is the Maximum Mean Discrepancy (MMD) \citep{gretton2012}: each feature vector is mapped through a kernel, and the MMD is the distance between the average mapped vector of the two sets. With a Gaussian kernel it is zero only when the two distributions are the same, and a permutation test tells whether an observed value is larger than chance. Transfer Component Analysis (TCA) \citep{pan2011} uses the MMD directly: it learns a small set of new features in which the MMD between domains is as small as possible while most of the variation in the data is kept. CORAL \citep{sun2016} is a simpler alternative that only matches the covariance of the features.
+
+\noindent \citet{sachan2026} apply MMD to chest X-rays from two medical centres. A pretrained EfficientNetV2 is trained on 5,232 labelled paediatric pneumonia X-rays, and a Gaussian-kernel MMD between source and target features is added to the classification loss so that the network learns features that look alike in both centres. On 4,584 unlabelled X-rays from the second centre, they report a target accuracy of 77.5\%, compared with 72.0\% for a standard MMD loss and 54.9\% for Deep CORAL. The study supports the idea that reducing MMD helps across hospitals, but it has clear limits: it is a preprint, the results come from a single run without a spread, no accuracy without adaptation is given in the tables, and the difference between their ``RKHS-MMD'' and standard MMD is not made clear in the equations. Pneumonia also changes the lungs more visibly than early TB does. \citet{he2024} report larger gains on adult chest X-rays (CheXpert, ChestX-ray14 and PadChest), for example an AUC of 0.627 without adaptation and 0.805 with it, but they align the domains with a Wasserstein distance and a class-aware discrepancy rather than MMD, and they change the backbone network at the same time. Both studies adapt deep features while training a network. This project instead applies MMD-based adaptation to 13 hand-crafted features, so the effect of adaptation can be seen in features that have a meaning. Table~\ref{tab:lit} summarises the sources.
 
 \begin{table}[htbp]
   \centering
@@ -83,16 +91,14 @@ Tuberculosis (TB) remains one of the most common fatal infections in the world, 
     \midrule
     \citet{jaeger2014} & Dataset release & -- & Defines the two datasets \\
     \citet{jaeger2014tmi} & Intensity, edge, shape, texture inside segmented lungs & SVM & Main published baseline: AUC 0.87 (MC), 0.90 (SZ) \\
-    \citet{haralick1973} & GLCM texture & -- & Source of the texture features \\
-    \citet{santosh2018} & Shape, edge, texture; lung symmetry & Bayes net + MLP + random forest (vote) & Tree-based model with hand-crafted features \\
-    \citet{pasa2019} & Learned (CNN) & Compact CNN & Deep learning comparison \\
-    \citet{zech2018} & Learned (CNN) & CNN, pneumonia & Performance drops at an unseen hospital \\
-    \citet{hansun2024} & Learned (CNN) & EfficientNet ensemble & Cross-dataset drop on MC and SZ \\
+    \citet{khan2024} & LBP + HOG; lungs segmented (random walker) & SVM & Closest recent hand-crafted pipeline: 95\% (MC), 93\% (SZ) \\
+    \citet{herrera2026} & Learned (CNN) & CNN ensemble & Latest state of the art: SZ AUROC $\sim$0.98 \\
+    \citet{hansun2024} & Learned (CNN) & EfficientNet ensemble & Closest cross-dataset benchmark on MC and SZ \\
+    \citet{sachan2026} & Learned (CNN) + Gaussian-kernel MMD loss & EfficientNetV2 & MMD adaptation between two chest X-ray centres: 77.5\% target accuracy \\
+    \citet{he2024} & Learned (transformer) + Wasserstein and class-aware discrepancy & BiFormer & Cross-dataset chest X-ray adaptation: AUC 0.627 $\rightarrow$ 0.805 \\
     \bottomrule
   \end{tabularx}
 \end{table}
-
-\todo{Add the papers you read each week (two per week, from the Excel sheet) to this section and to Table~\ref{tab:lit}. Read every source in full before citing it.}
 
 \section{Summary of Progress to Date}
 \subsection{Dataset Preparation and Exploratory Analysis}
@@ -159,7 +165,7 @@ Thirteen numerical features are computed from each image in three groups (Table~
 
 \noindent\textbf{Evaluation. }Each dataset is evaluated with repeated stratified five-fold cross-validation: the images are split into five parts with the same TB/normal ratio, each part is used once as the test set, and the whole procedure is repeated five times with different shuffles. This gives 25 test results, which are reported as mean $\pm$ standard deviation. Inside each training part, the hyperparameters are chosen by a further five-fold cross-validation, so the test images are never used to choose settings \citep{varma2006}. A single 80/20 split was tried first and rejected: on Montgomery it left only 28 test images, so one image changed the accuracy by about four percentage points. The metrics are accuracy, sensitivity, specificity, precision, F1 and AUC, with TB as the positive class.
 
-\noindent\textbf{Tools. }Python 3.14 with NumPy, pandas, SciPy and Pillow for data handling, scikit-image for the GLCM and Sobel features, scikit-learn for the models, cross-validation and metrics, and Matplotlib for the figures. Everything runs on a laptop CPU in a few minutes. The code is a set of four numbered scripts in the \texttt{tb\_ml} folder of the Git repository.
+\noindent\textbf{Tools. }Python 3.14 with NumPy, pandas, SciPy and Pillow for data handling, scikit-image for the GLCM and Sobel features, scikit-learn for the models, cross-validation and metrics, and Matplotlib for the figures. Everything runs on a laptop CPU in a few minutes. The code is a set of four numbered scripts in a local \texttt{tb\_ml} folder, which is kept out of the Git repository; the key parts are listed in the appendix.
 
 \subsection{Results}\label{sec:results}
 \noindent\textbf{Within each dataset (RQ1, RQ2). }Table~\ref{tab:within} shows the results. On Shenzhen both models work reasonably well, and the SVM reaches an AUC of 0.860, within about 0.04 of the 0.90 reported by \citet{jaeger2014tmi}. Montgomery is much harder: the best AUC is 0.655, and the results vary a lot between folds. The SVM is better than the Decision Tree on both datasets. Figure~\ref{fig:roc} shows the ROC curves.
@@ -234,7 +240,43 @@ Thirteen numerical features are computed from each image in three groups (Table~
   \end{tabularx}
 \end{table}
 
-\noindent\textbf{Comparison with published work. }\citet{jaeger2014tmi} reported AUCs of 0.87 (Montgomery) and 0.90 (Shenzhen). The gap is small on Shenzhen and large on Montgomery, and three differences are likely to explain it. First, they computed their features inside the segmented lungs, while this project uses the whole image, including borders and text labels. Second, they used a much larger feature set. Third, Montgomery has only 138 images, so each training fold has about 110, which is very few for learning a reliable boundary. \todo{Check the exact evaluation protocol in \citet{jaeger2014tmi} and describe it here.}
+\noindent\textbf{Measuring the hospital difference with MMD. }To see why the models collapse, the MMD was computed between the two hospitals and, for scale, between normal and TB images within each hospital (Gaussian kernel with its width set by the median distance between points, 500 permutations). The difference between the hospitals (MMD$^2$ = 0.520, $p$ = 0.002) is about 2.7 times the difference between normal and TB images in Shenzhen (0.196, $p$ = 0.002) and about 50 times that in Montgomery (0.011, $p$ = 0.10). The hospital gap is just as large when only normal images are compared (0.520), so it comes from the hospitals, not from different proportions of TB. A model trained on one hospital therefore mostly sees which hospital an image came from, and in Montgomery the 13 features barely separate normal from TB at all.
+
+\noindent\textbf{Domain adaptation. }Three unsupervised methods were tested, each going one step further than the one before: standardising each hospital with its own mean and standard deviation; CORAL, which also matches the correlations between features \citep{sun2016}; and TCA, which finds five new features that minimise the MMD between the hospitals \citep{pan2011}. The target labels were used only to score the final model. The TCA setting $\mu$ was chosen without labels, as the largest value at which the two hospitals have equal means in every new feature ($\mu = 0.1$). Table~\ref{tab:da} and Figure~\ref{fig:da} show the results.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Cross-hospital results after each unsupervised adaptation. MMD$^2$ is measured in the features each model is trained on.}
+  \label{tab:da}
+  \footnotesize
+  \begin{tabularx}{\linewidth}{X l l c c c c c}
+    \toprule
+    \textbf{Train $\rightarrow$ Test} & \textbf{Method} & \textbf{Model} & \textbf{MMD$^2$} & \textbf{AUC} & \textbf{Accuracy} & \textbf{Sens.} & \textbf{Spec.} \\
+    \midrule
+    SZ $\rightarrow$ MC & None & SVM & 0.520 & 0.468 & 0.580 & 0.000 & 1.000 \\
+    SZ $\rightarrow$ MC & Per-hospital & SVM & 0.041 & 0.580 & 0.543 & 0.621 & 0.487 \\
+    SZ $\rightarrow$ MC & CORAL & Decision Tree & 0.010 & 0.606 & 0.609 & 0.517 & 0.675 \\
+    SZ $\rightarrow$ MC & TCA & SVM & 0.098 & 0.493 & 0.514 & 0.414 & 0.588 \\
+    \midrule
+    MC $\rightarrow$ SZ & None & Decision Tree & 0.520 & 0.557 & 0.492 & 0.000 & 1.000 \\
+    MC $\rightarrow$ SZ & Per-hospital & Decision Tree & 0.041 & 0.715 & 0.699 & 0.750 & 0.647 \\
+    MC $\rightarrow$ SZ & None & SVM & 0.520 & 0.825 & 0.731 & 0.565 & 0.902 \\
+    MC $\rightarrow$ SZ & Per-hospital & SVM & 0.041 & 0.767 & 0.751 & 0.732 & 0.770 \\
+    MC $\rightarrow$ SZ & TCA & SVM & 0.098 & 0.809 & 0.769 & 0.738 & 0.801 \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig_domain_adaptation.png}
+  \caption{AUC and accuracy across hospitals after each adaptation method. The dashed line is the level of guessing.}
+  \label{fig:da}
+\end{figure}
+
+\noindent Every method reduces the MMD between hospitals, by between 5 and 55 times, and every method stops the models from predicting ``normal'' for almost every image. For Montgomery $\rightarrow$ Shenzhen this is a real improvement. Per-hospital standardisation raises the Decision Tree from 49\% to 70\% accuracy, and TCA gives the best SVM, with 76.9\% accuracy and sensitivity up from 0.57 to 0.74 at almost the same AUC (0.809 against 0.825). For Shenzhen $\rightarrow$ Montgomery no method helps much: the best AUC is 0.61 (CORAL with the Decision Tree). This agrees with the MMD analysis: if the features hardly separate normal from TB inside Montgomery, aligning the two hospitals cannot create that separation. CORAL is unstable. It is the best method in one direction but drops the SVM to an AUC of 0.40 in the other, probably because Montgomery has too few images (138) to estimate a 13 $\times$ 13 covariance matrix reliably. TCA also depends on its settings: across nine combinations of the number of components and $\mu$, the AUC of the Montgomery $\rightarrow$ Shenzhen Decision Tree ranges from 0.47 to 0.77. Unsupervised adaptation therefore corrects the threshold collapse and gives part of the accuracy back, but it cannot remove the main cause, which is that whole-image features describe the X-ray machine as well as the lungs. Restricting the features to segmented lungs, or using a small number of labelled target images, are the next steps.
+
+\noindent\textbf{Comparison with published work. }\citet{jaeger2014tmi} reported AUCs of 0.87 (Montgomery) and 0.90 (Shenzhen). The gap is small on Shenzhen and large on Montgomery, and three differences are likely to explain it. First, they computed their features inside the segmented lungs, while this project uses the whole image, including borders and text labels. Second, they used a much larger feature set. Third, Montgomery has only 138 images, so each training fold has about 110, which is very few for learning a reliable boundary. The comparison is also only approximate because the evaluation protocols differ: \citet{jaeger2014tmi} quote a single headline AUC for each dataset, without a fold-by-fold spread, whereas the figures here are the mean $\pm$ standard deviation over 25 test folds, so their values should be read as an upper reference point rather than a like-for-like result.
 
 \subsection{Problems Encountered}
 \noindent\textbf{Scope. }The first version of the project used deep learning (CNNs), a U-Net for lung segmentation, intensity corrections and advanced statistical tests. After the informal IPR feedback, the project was re-scoped to methods that can be fully explained and justified from the literature: hand-crafted features with a Decision Tree and an SVM. The code was rewritten from scratch as four short scripts.
@@ -252,7 +294,7 @@ Thirteen numerical features are computed from each image in three groups (Table~
   \item 13 numerical features extracted from all 800 images.
   \item Decision Tree and SVM evaluated with repeated stratified five-fold cross-validation on each dataset.
   \item Feature-group experiment and cross-dataset experiment in both directions.
-  \item All code, results and figures in the Git repository (\texttt{tb\_ml/}), reproducible with a fixed seed (42).
+  \item All code kept in the local \texttt{tb\_ml} folder (excluded from the Git repository), with results reproducible from a fixed seed (42); key code is listed in the appendix.
 \end{itemize}
 
 \section{Ethical, Legal, Professional and Social Issues}
@@ -260,10 +302,10 @@ This project uses two publicly available chest X-ray datasets released by the US
 
 Legally, the datasets are distributed publicly for research use. The project complies with the providers' terms by citing the dataset paper and by not redistributing the images: the image folder is excluded from the Git repository. Because the data is anonymised, it does not fall under the UK GDPR as personal data.
 
-Professionally, the work follows the BCS Code of Conduct on honesty and competence: all results are reported, including weak and negative ones such as the cross-dataset collapse, and the code is shared so the results can be reproduced. Socially, a TB screening tool that fails silently at a new hospital would delay diagnosis for the people it is meant to help. The project is therefore framed as a research evaluation, not a clinical tool.
+Professionally, the work follows the BCS Code of Conduct on honesty and competence: all results are reported, including weak and negative ones such as the cross-dataset collapse, and the code uses a fixed random seed so the results can be reproduced. Socially, a TB screening tool that fails silently at a new hospital would delay diagnosis for the people it is meant to help. The project is therefore framed as a research evaluation, not a clinical tool.
 
 \section{Project Plan}
-The project was re-planned after the informal IPR feedback of 24/11/2026. Table~\ref{tab:phases} shows the phases and Table~\ref{tab:remaining} the remaining tasks. \todo{Check every date against the official FPR deadline. The earlier plan wrongly set the write-up for 16/02/2027.}
+The project was re-planned after the informal IPR feedback of 24/11/2026. Table~\ref{tab:phases} shows the phases and Table~\ref{tab:remaining} the remaining tasks. The remaining tasks are scheduled by project week to keep them consistent with the phase plan; the final milestone is tied to the official FPR submission deadline, which is confirmed with the supervisor (marked TBC until the module calendar is published).
 
 \begin{table}[htbp]
   \centering
@@ -295,10 +337,10 @@ The project was re-planned after the informal IPR feedback of 24/11/2026. Table~
     \textbf{Task} & \textbf{Deliverable} & \textbf{Target date} \\
     \midrule
     Read two papers per week on feature extraction and models & Excel sheet and literature review & Weekly \\
-    Compare with \citet{jaeger2014tmi} in detail & Discussion section & \todo{date} \\
-    Discussion of limitations (whole-image features, small dataset) & Discussion section & \todo{date} \\
-    FPR write-up & Full FPR draft to supervisor & \todo{date} \\
-    GitHub release and demo & Tagged release and demonstration & \todo{FPR deadline} \\
+    Compare with \citet{jaeger2014tmi} in detail & Discussion section & Week 11 \\
+    Discussion of limitations (whole-image features, small dataset) & Discussion section & Week 11 \\
+    FPR write-up & Full FPR draft to supervisor & Week 12 \\
+    GitHub release and demo & Tagged release and demonstration & FPR deadline (TBC) \\
     \bottomrule
   \end{tabularx}
 \end{table}
@@ -396,7 +438,7 @@ def repeated_cv(model, grid, X, y):
     27/10/2026 & Project allocation and introduction & Confirm datasets and read the dataset paper \\
     29/10/2026 & Project allocation & VIP supervision scope agreed \\
     24/11/2026 & Informal IPR feedback: what went well and what to change for the FPR. The first version was too advanced and not fully understood; keep only methods that can be explained; correct the timeline; add missing references & Read two papers on extracting numerical features from chest X-rays; fill in the Excel sheet; find which ML models the literature uses with these features; re-scope to numerical features with a Decision Tree and an SVM \\
-    \todo{date} & \todo{next meeting} & \todo{} \\
+    04/12/2026 & Progress review: IPR draft, literature review and experiments to date & Continue reading two papers per week; draft the FPR discussion and limitations; confirm the FPR deadline and finalise the timeline \\
     \bottomrule
   \end{tabularx}
 \end{table}

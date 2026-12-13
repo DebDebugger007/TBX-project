@@ -93,7 +93,7 @@ project does: hand-made numerical features, then a standard classifier.
 |-------|----------|------------|----------|
 | Jaeger et al. (2014), IEEE TMI | intensity, edge, shape, texture (inside lungs) | **SVM** | Montgomery, Shenzhen |
 | Santosh & Antani (2018), IEEE TMI | shape, edge, texture | Bayes network + MLP + **random forest** (vote) | Montgomery, Shenzhen |
-| *Spotted Hyena…* (2022), PMC9560840 | deep + hand-crafted (texture) | **decision tree** (fine tree), SVM, others | Shenzhen |
+| Kadry et al. (2022), *Comput. Intell. Neurosci.* | deep + hand-crafted (LBP texture) | **decision tree** (fine tree), SVM, others | TB database of Rahman et al. (not Montgomery/Shenzhen) |
 
 - The **SVM** is the classifier in the original paper on these datasets, so it
   gives a direct comparison.

@@ -9,7 +9,7 @@ public datasets from the US National Library of Medicine:
 | Montgomery | Montgomery County, USA | 80 | 58 | 138 |
 | Shenzhen | Shenzhen No.3 Hospital, China | 326 | 336 | 662 |
 
-The project has four steps:
+The project has five steps:
 
 1. **Extract numerical features** from each X-ray: 13 numbers per image
    (`features.py`, `step1_extract_features.py`)
@@ -20,6 +20,9 @@ The project has four steps:
    (`step3_cross_dataset.py`)
 4. **Feature groups**: which kind of feature carries the TB signal?
    (`step4_feature_groups.py`)
+5. **Domain adaptation**: measure the difference between the hospitals with
+   MMD and try to reduce it (`domain_adaptation.py`,
+   `step5_domain_adaptation.py`)
 
 Draft report text (choice of methods, comparison with Jaeger et al., and
 limitations) is in [report_drafts.md](report_drafts.md).
@@ -36,10 +39,11 @@ python step1_extract_features.py
 python step2_train_models.py
 python step3_cross_dataset.py
 python step4_feature_groups.py
+python step5_domain_adaptation.py
 ```
 
-Step 1 takes a few minutes. Steps 2 and 4 take a few minutes each, and step 3
-under a minute. All outputs are written to `results/`.
+Step 1 takes a few minutes. Steps 2 and 4 take a few minutes each, and steps 3
+and 5 under a minute. All outputs are written to `results/`.
 
 **First time on a new computer:**
 
@@ -93,7 +97,7 @@ project does: hand-made numerical features, then a standard classifier.
 |-------|----------|------------|----------|
 | Jaeger et al. (2014), IEEE TMI | intensity, edge, shape, texture (inside lungs) | **SVM** | Montgomery, Shenzhen |
 | Santosh & Antani (2018), IEEE TMI | shape, edge, texture | Bayes network + MLP + **random forest** (vote) | Montgomery, Shenzhen |
-| *Spotted Hyena…* (2022), PMC9560840 | deep + hand-crafted (texture) | **decision tree** (fine tree), SVM, others | Shenzhen |
+| Kadry et al. (2022), *Comput. Intell. Neurosci.* | deep + hand-crafted (LBP texture) | **decision tree** (fine tree), SVM, others | TB database of Rahman et al. (not Montgomery/Shenzhen) |
 
 - The **SVM** is the classifier in the original paper on these datasets, so it
   gives a direct comparison.
@@ -164,6 +168,40 @@ Both models are trained on each feature group on its own (intensity, texture,
 edges) and on all 13 features together, with the same repeated
 cross-validation. This shows which kind of feature carries the TB signal.
 
+## Step 5: domain adaptation
+
+Step 3 showed that the models collapse when they meet the other hospital. The
+training hospital is the *source* domain and the test hospital the *target*
+domain. Unsupervised domain adaptation uses the target images, but **not**
+their labels, to make the two hospitals look more alike before training. The
+target labels are only used at the end to score the model.
+
+**Maximum Mean Discrepancy (MMD)** measures how different two sets of feature
+vectors are (Gretton et al., 2012). Every vector is passed through a Gaussian
+kernel, and MMD is the distance between the average of each set:
+
+    MMD² = mean k(s, s') + mean k(t, t') − 2 · mean k(s, t)
+
+If both sets come from the same distribution, MMD² is close to 0. The kernel
+width is the median distance between all pairs of points. A permutation test
+(shuffle the hospital labels 500 times) gives a p-value.
+
+The script first compares the hospital difference with the disease difference
+(normal vs TB inside each hospital). Then it tries three methods, each going
+one step further than the one before:
+
+| Method | What it lines up | Reference |
+|--------|------------------|-----------|
+| per-hospital | the mean and std of each feature (z-score each hospital on its own) | — |
+| CORAL | as above, plus the correlations between features | Sun et al. (2016) |
+| TCA | finds 5 new features in which the MMD between hospitals is smallest | Pan et al. (2011) |
+
+TCA's balance setting `mu` is chosen **without labels**. It is the largest
+value at which the two hospitals have the same mean in every new feature
+(`mu = 0.1`; at `mu = 1` one feature still differed by 2 std).
+`tca_sensitivity.csv` shows how much the result moves with other settings. It
+is only a check, not a way of choosing them.
+
 ## Results (seed 42)
 
 Within each dataset (mean ± std over 25 test folds):
@@ -210,6 +248,45 @@ What these results show:
   every image. Features taken from the whole image pick up differences between
   the two hospitals' X-ray machines as well as differences caused by disease.
 
+How big is the hospital difference? (MMD², `mmd_shift.csv`)
+
+| Comparison | MMD² | p |
+|------------|------|---|
+| Montgomery vs Shenzhen, all images | 0.520 | 0.002 |
+| Montgomery vs Shenzhen, normal only | 0.520 | 0.002 |
+| Shenzhen: normal vs TB | 0.196 | 0.002 |
+| Montgomery: normal vs TB | 0.011 | 0.10 |
+
+Domain adaptation (`domain_adaptation_metrics.csv`, `domain_adaptation.png`):
+
+| Train → Test | Method | Model | MMD² | AUC | Accuracy | Sens. | Spec. |
+|--------------|--------|-------|------|-----|----------|-------|-------|
+| SZ → MC | none | SVM | 0.520 | 0.468 | 0.580 | 0.000 | 1.000 |
+| SZ → MC | per-hospital | SVM | 0.041 | 0.580 | 0.543 | 0.621 | 0.487 |
+| SZ → MC | CORAL | Decision Tree | 0.010 | 0.606 | 0.609 | 0.517 | 0.675 |
+| SZ → MC | TCA | SVM | 0.098 | 0.493 | 0.514 | 0.414 | 0.588 |
+| MC → SZ | none | Decision Tree | 0.520 | 0.557 | 0.492 | 0.000 | 1.000 |
+| MC → SZ | per-hospital | Decision Tree | 0.041 | 0.715 | 0.699 | 0.750 | 0.647 |
+| MC → SZ | none | SVM | 0.520 | 0.825 | 0.731 | 0.565 | 0.902 |
+| MC → SZ | per-hospital | SVM | 0.041 | 0.767 | 0.751 | 0.732 | 0.770 |
+| MC → SZ | TCA | SVM | 0.098 | 0.809 | 0.769 | 0.738 | 0.801 |
+
+- The hospital difference is about 2.7 times the TB signal in Shenzhen and
+  about 50 times the TB signal in Montgomery. It is the same for normal images
+  only, so it really comes from the hospitals.
+- Every method shrinks the MMD between hospitals and stops the
+  "everything is Normal" collapse.
+- Montgomery → Shenzhen improves: the Decision Tree goes from 49% to 70%
+  accuracy with per-hospital scaling, and TCA gives the best SVM (77%
+  accuracy, sensitivity 0.57 → 0.74, AUC about the same).
+- Shenzhen → Montgomery hardly improves (best AUC 0.61). Inside Montgomery
+  the 13 features barely separate normal from TB (MMD² 0.011, p = 0.10), so
+  aligning the hospitals can't create a signal that isn't there.
+- CORAL is unstable (SVM AUC 0.40 in one direction). 138 Montgomery images
+  are too few for a reliable 13 × 13 covariance matrix.
+- Next steps: features from segmented lungs only, or a few labelled target
+  images.
+
 ## Files
 
 ```
@@ -220,11 +297,25 @@ step1_extract_features.py builds results/features.csv
 step2_train_models.py     within-dataset repeated 5-fold CV + plots
 step3_cross_dataset.py    train on one hospital, test on the other
 step4_feature_groups.py   intensity vs texture vs edges
+domain_adaptation.py      MMD, permutation test, per-hospital scaling, CORAL, TCA
+step5_domain_adaptation.py  hospital difference (MMD) + cross-hospital test after adaptation
 report_drafts.md          draft report text: method choice, comparison, limitations
 results/                  all outputs (CSV tables and PNG figures)
 ```
 
 ## References
+
+- Gretton, A. et al. (2012) 'A kernel two-sample test', *Journal of Machine
+  Learning Research*, 13, pp. 723–773.
+- Pan, S.J., Tsang, I.W., Kwok, J.T. and Yang, Q. (2011) 'Domain adaptation
+  via transfer component analysis', *IEEE Transactions on Neural Networks*,
+  22(2), pp. 199–210.
+- Sun, B., Feng, J. and Saenko, K. (2016) 'Return of frustratingly easy domain
+  adaptation', *Proceedings of the AAAI Conference on Artificial
+  Intelligence*, 30(1), pp. 2058–2065.
+- Sachan, S., Sanodiya, R.K. and Mahto, A.K. (2026) 'A robust unsupervised
+  domain adaptation framework for medical image classification using
+  RKHS-MMD', arXiv:2605.03787.
 
 - Haralick, R.M., Shanmugam, K. and Dinstein, I. (1973) 'Textural features for
   image classification', *IEEE Transactions on Systems, Man, and Cybernetics*,
